@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="it" data-base="media/">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="description" content="Pop_UP — by AS" />
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" href="data:," />
+<title>Pop_UP — by AS</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:#000;color:#fff;overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:grid;place-items:center;
+    min-height:100dvh;
+  }
+  button{font:inherit;cursor:pointer}
+  button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
+  /* ---------- Filmato centrato, nient'altro ---------- */
+  .stage{
+    position:relative;overflow:hidden;background:#000;
+    width:min(100vw,calc(100dvh * 2016 / 3020));
+    aspect-ratio:2016/3020;
+  }
+  .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+
+  /* Hotspot invisibili sopra le miniature dentro il filmato:
+     coordinate in % del fotogramma, allineati a ogni schermo. */
+  .hotspot{
+    position:absolute;z-index:3;padding:0;
+    background:transparent;border:1.5px solid transparent;border-radius:5px;
+    transition:background .18s,border-color .18s;
+  }
+  .hotspot:disabled{cursor:default}
+  .hotspot:hover:not(:disabled),.hotspot:focus-visible{
+    border-color:rgba(255,255,255,.9);background:rgba(255,255,255,.18);z-index:5;
+  }
+
+  /* ---------- Popup foto ---------- */
+  .lightbox{
+    position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.96);
+    display:none;flex-direction:column;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .lightbox.open{display:flex}
+  .lb-home{
+    position:absolute;z-index:2;left:10px;top:max(10px,env(safe-area-inset-top,0px));
+    display:inline-flex;align-items:center;min-height:44px;padding:0 12px;
+    border:0;background:transparent;color:rgba(255,255,255,.85);
+    font-size:15px;
+  }
+  .lb-home:hover{color:#fff}
+  /* × semplice e discreta: chiude la foto e torna al filmato */
+  .lb-close{
+    position:absolute;z-index:2;right:10px;top:max(10px,env(safe-area-inset-top,0px));
+    width:44px;height:44px;display:grid;place-items:center;
+    border:0;background:transparent;color:rgba(255,255,255,.85);
+  }
+  .lb-close:hover{color:#fff}
+  /* Riga e colonna a dimensione definita (minmax 0/1fr): senza,
+     il max-height in % dell'immagine si riferisce a una riga
+     automatica e viene ignorato, così le foto verticali si
+     allargano a tutta larghezza ed escono dallo schermo. */
+  .lb-stage{
+    flex:1;display:grid;place-items:center;padding:18px;min-height:0;
+    grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+    container-type:size;
+  }
+  .lb-stage img{
+    /* Proporzioni originali sempre: niente stiramento, niente ritaglio.
+       width/height auto + limiti massimi: la foto sta intera
+       nello spazio disponibile, orizzontale o verticale che sia. */
+    width:auto;height:auto;max-width:100%;max-height:100%;
+    object-fit:contain;
+    border-radius:8px;display:block;
+    box-shadow:0 30px 80px rgba(0,0,0,.8);
+    animation:lbIn .4s cubic-bezier(.2,1.35,.35,1) both;
+  }
+  .lb-stage video{
+    /* Filmato Matrimonio.mp4, riferimento 1280x720 (16:9):
+       intero e in proporzione a ogni schermo, mai oltre 1280 di larghezza,
+       niente stiramento e niente ritaglio. */
+    width:min(100%,1280px);
+    width:min(100cqw,177.78cqh,1280px);
+    height:auto;aspect-ratio:16/9;max-height:100%;
+    object-fit:contain;background:#000;
+    border-radius:8px;display:block;
+    box-shadow:0 30px 80px rgba(0,0,0,.8);
+    animation:lbIn .4s cubic-bezier(.2,1.35,.35,1) both;
+  }
+  @keyframes lbIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+  .lb-bar{
+    display:flex;align-items:center;justify-content:center;gap:14px;
+    padding:10px 16px 20px;
+  }
+  .iconbtn{
+    width:48px;height:48px;flex:none;display:grid;place-items:center;
+    background:transparent;border:0;color:rgba(255,255,255,.85);
+  }
+  .iconbtn:hover{color:#fff}
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms !important;animation-delay:0ms !important;transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+
+  <!-- Solo il filmato, al centro della pagina.
+       Le miniature sono quelle dentro il filmato, in alto a destra:
+       sopra ognuna c'è un hotspot invisibile, il click apre la foto in popup.
+       Click sul filmato: pausa / riprendi; a fine filmato: ricomincia. -->
+  <div class="stage" id="stage">
+    <video id="film" playsinline muted preload="auto" aria-label="Animazione Pop_UP: alla fine, in alto a destra, le miniature sono cliccabili e aprono le foto"></video>
+    <div id="hotspots"></div>
+  </div>
+
+  <!-- Popup foto a tutto schermo -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Foto ingrandita">
+    <button class="lb-home" id="lbHome" type="button" aria-label="Torna a MC, il filmato Pop_UP">← MC</button>
+    <button class="lb-close" id="lbClose" type="button" aria-label="Chiudi e torna al filmato Pop_UP">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+    </button>
+    <div class="lb-stage" id="lbStage"></div>
+    <div class="lb-bar">
+      <button class="iconbtn" id="lbPrev" type="button" aria-label="Elemento precedente">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
+      </button>
+      <button class="iconbtn" id="lbNext" type="button" aria-label="Elemento successivo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============================================================
+     CONFIGURAZIONE
+     BASE è la cartella dei media, accanto a questo file:
+     in questa anteprima è "assets/media/", nel file MC.html
+     per il sito diventa "media/".
+     Il tasto ← MC chiude la popup (foto o filmato Matrimonio.mp4)
+     e torna al filmato Pop_UP, così si possono guardare le altre
+     miniature: MC stessa è aperta come popup dal sito, e
+     chiudendola si torna all'index.
+     Matrimonio.mp4 (1280x720) sta nella stessa cartella media/
+     delle foto, accanto a MC.html.
+     ============================================================ */
+  var BASE = document.documentElement.getAttribute("data-base") || "media/";
+  var FILMATO = "popup.mp4";
+  var POSTER  = "poster.jpg";
+  var ATTIVA_A = 4.6;   /* secondi: quando le miniature sono visibili nel filmato */
+
+  /* Le 8 miniature dentro il filmato, in ordine di lettura (riga 1, poi riga 2).
+     La prima in alto a sinistra apre il filmato Matrimonio.mp4,
+     le altre 7 aprono le foto.
+     x, y = angolo in alto a sinistra; w, h = larghezza e altezza.
+     Tutti in percentuale del fotogramma verticale 2016x3020. */
+  var FOTO = [
+    { file:"Matrimonio.mp4", tipo:"video", poster:"Finale.106.jpg",
+      titolo:"Gli sposi",             x:46.1, y:2.1, w:12.6, h:5.4 },
+    { file:"action6.1.jpg",                     titolo:"Edit",                  x:59.7, y:1.9, w:12.6, h:5.4 },
+    { file:"IMG_0919-1-HD 1080p.33880.jpg",     titolo:"Cerimonia in giardino", x:74.1, y:2.2, w:12.6, h:5.4 },
+    { file:"action7.266.jpg",                   titolo:"Ready",                 x:87.8, y:2.3, w:8.6,  h:7.2 },
+    { file:"action9.266.jpg",                   titolo:"File_01",               x:45.6, y:7.5, w:12.7, h:6.2 },
+    { file:"let forever be static00000000.jpg", titolo:"Let forever be static", x:59.0, y:7.5, w:13.5, h:5.7 },
+    { file:"action2.20.jpg",                    titolo:"The day has come",      x:73.2, y:8.9, w:9.1,  h:9.0 },
+    { file:"S_GlowNoise.1.jpg",                 titolo:"Enter",                 x:84.6, y:8.9, w:8.9,  h:9.3 }
+  ];
+
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var film = document.getElementById("film");
+  var lightbox = document.getElementById("lightbox");
+  var lbStage = document.getElementById("lbStage");
+  var ready = false, lbIndex = -1, lastFocus = null;
+
+  function url(name){ return BASE + encodeURIComponent(name); }
+
+  /* ---------- hotspot invisibili sulle miniature ---------- */
+  var hotspotsEl = document.getElementById("hotspots");
+  var hotspotBtns = [];
+
+  FOTO.forEach(function(f, i){
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "hotspot";
+    b.disabled = true;
+    b.style.left = f.x + "%"; b.style.top = f.y + "%";
+    b.style.width = f.w + "%"; b.style.height = f.h + "%";
+    b.setAttribute("aria-label", (f.tipo === "video" ? "Apri il filmato " : "Apri la foto ") + f.titolo);
+    b.addEventListener("click", function(){ openLightbox(i, b); });
+    hotspotsEl.appendChild(b);
+    hotspotBtns.push(b);
+  });
+
+  function setReady(on){
+    if (ready === on) return;
+    ready = on;
+    hotspotBtns.forEach(function(b){ b.disabled = !on; });
+  }
+
+  /* ---------- filmato ---------- */
+  film.poster = url(POSTER);
+  film.src = url(FILMATO);
+
+  function playFilm(){
+    var p = film.play();
+    /* Se l'autoplay viene bloccato, le miniature restano comunque cliccabili. */
+    if (p && p.catch) p.catch(function(){ setReady(true); });
+  }
+  film.addEventListener("timeupdate", function(){
+    if (film.currentTime >= ATTIVA_A) setReady(true);
+  });
+  film.addEventListener("ended", function(){ setReady(true); });
+  film.addEventListener("click", function(){
+    if (film.ended) {           /* a fine filmato, click = ricomincia */
+      setReady(false);
+      film.currentTime = 0;
+      playFilm();
+    } else if (film.paused) {
+      playFilm();
+    } else {
+      film.pause();
+    }
+  });
+
+  if (reduced) {
+    /* Niente autoplay: fotogramma finale con le miniature già cliccabili. */
+    setReady(true);
+  } else {
+    playFilm();
+  }
+
+  /* ---------- popup foto / filmato ---------- */
+  function stopLbVideo(){
+    var v = lbStage.querySelector("video");
+    if (!v) return;
+    v.pause();
+    v.removeAttribute("src");
+    v.load();   /* l'audio non continua dopo la chiusura o il cambio */
+  }
+  function showInLightbox(){
+    var f = FOTO[lbIndex];
+    stopLbVideo();
+    lbStage.innerHTML = "";
+    lightbox.setAttribute("aria-label", f.tipo === "video" ? "Filmato ingrandito" : "Foto ingrandita");
+    if (f.tipo === "video") {
+      /* Prima miniatura: filmato Matrimonio.mp4 (1280x720) in popup,
+         con controlli e avvio automatico. */
+      var v = document.createElement("video");
+      v.controls = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      v.width = 1280;
+      v.height = 720;
+      if (f.poster) v.poster = url(f.poster);
+      v.setAttribute("aria-label", "Filmato " + f.titolo);
+      v.src = url(f.file);
+      lbStage.appendChild(v);
+      var p = v.play();
+      if (p && p.catch) p.catch(function(){ /* restano i controlli per avviarlo */ });
+    } else {
+      var img = document.createElement("img");
+      img.src = url(f.file);
+      img.alt = f.titolo;
+      lbStage.appendChild(img);
+    }
+  }
+  function openLightbox(i, from){
+    lbIndex = i; lastFocus = from || null;
+    lightbox.classList.add("open");
+    document.body.style.overflow = "hidden";
+    showInLightbox();
+    document.getElementById("lbClose").focus();
+  }
+  function closeLightbox(){
+    stopLbVideo();
+    lightbox.classList.remove("open");
+    document.body.style.overflow = "";
+    lbStage.innerHTML = "";
+    if (lastFocus) lastFocus.focus();
+  }
+  function step(dir){
+    lbIndex = (lbIndex + dir + FOTO.length) % FOTO.length;
+    showInLightbox();
+  }
+  /* ← MC: chiude la foto e torna al filmato (come la ×),
+     senza navigare all'index del sito. */
+  document.getElementById("lbHome").addEventListener("click", closeLightbox);
+  document.getElementById("lbClose").addEventListener("click", closeLightbox);
+  document.getElementById("lbPrev").addEventListener("click", function(){ step(-1); });
+  document.getElementById("lbNext").addEventListener("click", function(){ step(1); });
+  lightbox.addEventListener("click", function(e){
+    if (e.target === lightbox || e.target === lbStage) closeLightbox();
+  });
+  document.addEventListener("keydown", function(e){
+    if (!lightbox.classList.contains("open")) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.target && e.target.tagName === "VIDEO") return; /* frecce = avanti/indietro nel filmato */
+    else if (e.key === "ArrowRight") step(1);
+    else if (e.key === "ArrowLeft") step(-1);
+  });
+  var touchX = null;
+  lightbox.addEventListener("touchstart", function(e){
+    touchX = (e.target && e.target.tagName === "VIDEO") ? null : e.touches[0].clientX;
+  }, { passive: true });
+  lightbox.addEventListener("touchend", function(e){
+    if (touchX === null) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 56) step(dx < 0 ? 1 : -1);
+    touchX = null;
+  }, { passive: true });
+})();
+</script>
+</body>
+</html>
